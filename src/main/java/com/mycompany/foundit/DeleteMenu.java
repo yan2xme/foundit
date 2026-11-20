@@ -6,10 +6,27 @@ import java.sql.SQLException;
 
 /**
  * Removes rows, deleting child tables first inside one transaction.
+ * Each delete shows the record and asks for confirmation first.
  */
 public final class DeleteMenu {
 
+    private static final String FIND_ITEM_PHOTO =
+            "SELECT CONCAT(photo_url, ' (item ', item_id, ')') FROM ItemPhoto WHERE item_photo_id = ?";
+
+    private static final String FIND_CLAIM_REQUEST =
+            "SELECT CONCAT(i.item_name, ' - ', c.request_type, ' by ', u.first_name, ' ', u.last_name) "
+            + "FROM ClaimRequest c JOIN Item i ON i.item_id = c.item_id "
+            + "JOIN User u ON u.user_id = c.claimant_id WHERE c.claim_request_id = ?";
+
+    private static final String FIND_ITEM =
+            "SELECT CONCAT(item_name, ' (', item_type, ')') FROM Item WHERE item_id = ?";
+
+    private static final String FIND_LOCATION =
+            "SELECT location_name FROM Location WHERE location_id = ?";
+
     private static final String ITEM_PHOTO = "DELETE FROM ItemPhoto WHERE item_photo_id = ?";
+
+    private static final String PHOTOS_OF_ITEM = "DELETE FROM ItemPhoto WHERE item_id = ?";
 
     private static final String VERIFIED_REQUEST = "DELETE FROM VerifiedRequest WHERE claim_request_id = ?";
 
@@ -51,15 +68,18 @@ public final class DeleteMenu {
 
     private void deleteItemPhoto() throws SQLException {
         int photoId = console.readInt("Item photo ID to delete: ");
-
-        try (PreparedStatement ps = conn.prepareStatement(ITEM_PHOTO)) {
-            ps.setInt(1, photoId);
-            System.out.println(ps.executeUpdate() + " row(s) deleted.");
+        if (!confirmDelete(FIND_ITEM_PHOTO, photoId, "Item photo")) {
+            return;
         }
+
+        System.out.println(delete(ITEM_PHOTO, photoId) + " row(s) deleted.");
     }
 
     private void deleteClaimRequest() throws SQLException {
         int claimId = console.readInt("Claim request ID to delete: ");
+        if (!confirmDelete(FIND_CLAIM_REQUEST, claimId, "Claim request")) {
+            return;
+        }
 
         conn.setAutoCommit(false);
 
@@ -74,12 +94,15 @@ public final class DeleteMenu {
 
     private void deleteItem() throws SQLException {
         int itemId = console.readInt("Item ID to delete: ");
+        if (!confirmDelete(FIND_ITEM, itemId, "Item")) {
+            return;
+        }
 
         // Whatever a claim request still references makes the last delete
         // fail, which rolls the whole thing back.
         conn.setAutoCommit(false);
 
-        delete(ITEM_PHOTO, itemId);
+        delete(PHOTOS_OF_ITEM, itemId);
         delete(FOUND_ITEM, itemId);
         delete(LOST_ITEM, itemId);
         int rows = delete(ITEM, itemId);
@@ -91,11 +114,30 @@ public final class DeleteMenu {
 
     private void deleteLocation() throws SQLException {
         int locId = console.readInt("Location ID to delete: ");
-
-        try (PreparedStatement ps = conn.prepareStatement(LOCATION)) {
-            ps.setInt(1, locId);
-            System.out.println(ps.executeUpdate() + " row(s) deleted.");
+        if (!confirmDelete(FIND_LOCATION, locId, "Location")) {
+            return;
         }
+
+        System.out.println(delete(LOCATION, locId) + " row(s) deleted.");
+    }
+
+    /**
+     * Shows the record and asks the user to confirm. Returns false when the ID
+     * does not exist or the user answers N.
+     */
+    private boolean confirmDelete(String findSql, int id, String label) throws SQLException {
+        String[] row = Database.findRow(conn, findSql, id);
+        if (row == null) {
+            System.out.println("No " + label.toLowerCase() + " with ID " + id + " was found.");
+            return false;
+        }
+
+        System.out.println(label + ": " + row[0]);
+        if (!console.confirm("Are you sure you want to delete this record? (Y/N): ")) {
+            System.out.println("Delete cancelled.");
+            return false;
+        }
+        return true;
     }
 
     private int delete(String sql, int id) throws SQLException {

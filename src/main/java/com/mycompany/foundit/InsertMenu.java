@@ -32,6 +32,17 @@ public final class InsertMenu {
 
     private static final String ITEM_PHOTO = "INSERT INTO ItemPhoto (item_id, photo_url) VALUES (?, ?)";
 
+    // Lookups used to reject an unknown ID as soon as it is typed, before anything is written.
+    private static final String FIND_LOCATION = "SELECT location_id FROM Location WHERE location_id = ?";
+
+    private static final String FIND_REPORTER = "SELECT user_id FROM Reporter WHERE user_id = ?";
+
+    private static final String FIND_CLAIMANT = "SELECT user_id FROM Claimant WHERE user_id = ?";
+
+    private static final String FIND_VALIDATOR = "SELECT user_id FROM Validator WHERE user_id = ?";
+
+    private static final String FIND_ITEM = "SELECT item_id FROM Item WHERE item_id = ?";
+
     private final Connection conn;
     private final Console console;
 
@@ -53,7 +64,7 @@ public final class InsertMenu {
     }
 
     private void insertLocation() throws SQLException {
-        String locationName = console.readLine("New location name: ");
+        String locationName = readRequired("New location name: ");
 
         try (PreparedStatement ps = conn.prepareStatement(LOCATION)) {
             ps.setString(1, locationName);
@@ -69,11 +80,17 @@ public final class InsertMenu {
         }
         boolean isLost = typeInput.equals("L");
 
-        String itemName = console.readLine("Item name: ");
-        String itemDesc = console.readLine("Description: ");
-        String itemCat = console.readLine("Category: ");
+        String itemName = readRequired("Item name: ");
+        String itemDesc = readRequired("Description: ");
+        String itemCat = readRequired("Category: ");
         int locId = console.readInt("Location ID: ");
+        if (!exists(FIND_LOCATION, locId, "location")) {
+            return;
+        }
         int reporterId = console.readInt("Reporter ID (user ID of a Reporter): ");
+        if (!exists(FIND_REPORTER, reporterId, "reporter")) {
+            return;
+        }
         Timestamp when = Timestamp.valueOf(console.readLine("Date and time (yyyy-MM-dd HH:mm:ss): "));
 
         conn.setAutoCommit(false);
@@ -107,8 +124,17 @@ public final class InsertMenu {
 
     private void insertClaimRequest() throws SQLException {
         int itemId = console.readInt("Item ID being claimed: ");
+        if (!exists(FIND_ITEM, itemId, "item")) {
+            return;
+        }
         int claimantId = console.readInt("Claimant ID (user ID of a Claimant): ");
+        if (!exists(FIND_CLAIMANT, claimantId, "claimant")) {
+            return;
+        }
         int validatorId = console.readInt("Validator ID (user ID of a Validator): ");
+        if (!exists(FIND_VALIDATOR, validatorId, "validator")) {
+            return;
+        }
         String typeInput = console.readLine("Request type (V = Verified, U = Unverified): ").toUpperCase();
 
         if (!typeInput.equals("V") && !typeInput.equals("U")) {
@@ -163,12 +189,39 @@ public final class InsertMenu {
 
     private void insertItemPhoto() throws SQLException {
         int itemId = console.readInt("Item ID: ");
-        String photoUrl = console.readLine("Photo URL: ");
+        if (!exists(FIND_ITEM, itemId, "item")) {
+            return;
+        }
+        String photoUrl = readRequired("Photo URL: ");
 
         try (PreparedStatement ps = conn.prepareStatement(ITEM_PHOTO)) {
             ps.setInt(1, itemId);
             ps.setString(2, photoUrl);
             System.out.println(ps.executeUpdate() + " photo inserted.");
+        }
+    }
+
+    /**
+     * Returns true when the ID exists; otherwise prints "No <label> with ID n was found."
+     */
+    private boolean exists(String findSql, int id, String label) throws SQLException {
+        if (Database.findRow(conn, findSql, id) != null) {
+            return true;
+        }
+        System.out.println("No " + label + " with ID " + id + " was found.");
+        return false;
+    }
+
+    /**
+     * Asks again until the user types something; NOT NULL alone would still accept an empty string.
+     */
+    private String readRequired(String label) {
+        while (true) {
+            String value = console.readLine(label);
+            if (!value.isEmpty()) {
+                return value;
+            }
+            System.out.println("This field cannot be empty.");
         }
     }
 }

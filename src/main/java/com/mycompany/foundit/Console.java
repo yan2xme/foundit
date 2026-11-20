@@ -33,6 +33,22 @@ public final class Console {
         }
     }
 
+    /**
+     * Asks a yes/no question until the user answers Y or N.
+     */
+    public boolean confirm(String label) {
+        while (true) {
+            String answer = readLine(label).toUpperCase();
+            if (answer.equals("Y") || answer.equals("YES")) {
+                return true;
+            }
+            if (answer.equals("N") || answer.equals("NO")) {
+                return false;
+            }
+            System.out.println("Please enter Y or N.");
+        }
+    }
+
     public void printMenu(String title, String... options) {
         System.out.println("\n--- " + title + " ---");
         for (int i = 0; i < options.length; i++) {
